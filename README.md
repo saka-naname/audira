@@ -1,10 +1,8 @@
 # Audira
 
-手元の音楽ファイルを取り込み、ライブラリとして一覧・再生するデスクトップアプリです。Tauri 2（Rust）と React + TypeScript で作っています。
+手元の音楽ファイルを取り込み、ライブラリとして一覧・再生する同人音楽リスナー向けのデスクトップアプリです。楽曲の再生・整理に加え、共有する体験を盛り込むことを目指しています。
 
-> **開発中（WIP）です。** 一覧表示と再生は動きます。現在はDBアクセスの移行と、ライブラリスキャンの再設計を進めています。詳しくは[開発状況](#開発状況)を参照してください。
-
-<!-- TODO(さか): 作った動機を1〜2文で -->
+> **開発中（WIP）です。** 一覧表示と再生は動作します。現在はDBアクセスの移行と、ライブラリスキャンの再設計を進めています。詳しくは[開発状況](#開発状況)を参照してください。
 
 <!-- TODO(さか): スクリーンショットを docs/images/ に置いて差し替え -->
 | 曲一覧 | アルバム一覧 |
@@ -17,12 +15,18 @@
 - 曲一覧・アルバム一覧の表示（タイトル / アーティスト順の並び替え、無限スクロール）
 - 曲の再生・停止・一時停止・再開、再生中の曲名とアーティストの表示
 
+## やりたいこと
+
+- Rich Presence への再生中アクティビティ共有
+- PC に取り込んだ楽曲ファイルの一元管理・整理（取り込みもできれば理想的）
+- SNS への NowPlaing ポストの作成・共有
+
 ## 技術構成
 
 | 領域 | 使用技術 |
 | --- | --- |
 | フロントエンド | React 19, TypeScript, TanStack Router / Query / Virtual, Jotai, Tailwind CSS v4, shadcn/ui |
-| バックエンド | Rust, Tauri 2, SQLx (SQLite), lofty（タグ読み取り）, blake3 + rayon（ハッシュ）, rodio（再生） |
+| バックエンド | Rust, Tauri 2, SQLx, lofty, blake3, rayon, rodio |
 | 開発 | Biome, Vitest, cargo test, mise |
 
 ## アーキテクチャ
@@ -55,20 +59,18 @@ flowchart LR
   P -- "PlayerEvent" --> EL -- "player://state, player://track" --> B --> A --> UI
 ```
 
-- バックエンドは `commands → services → repository` の3層に分けています。command は引数の受け取りとエラー文言への変換だけを担当し、処理本体は service に置いています（[AGENTS.md](AGENTS.md) に規約をまとめています）。
-- 再生状態は、Rust 側からイベントで通知します。フロントエンドはそれを Jotai の atom に反映するだけなので、再生の状態を持つのは Rust 側の1か所です。
+- バックエンドは `commands → services → repository` の3層に分けています。command は引数の受け取りとエラー文言への変換だけを担当し、処理本体は service に置いています。
+- 再生状態は Rust 側で持ち、フロントエンドへはイベントで適宜通知します。
 
 DB スキーマは [docs/schema.md](docs/schema.md) にあります。
 
-## こだわった点
+## 工夫点
 
-- **再生終了イベントの取り違え防止**: rodio のキューに「再生終了時のコールバック」を積み、曲ごとに世代番号を持たせています。曲を切り替えたあとに前の曲のコールバックが発火しても、世代が違えば終了イベントを送りません。
-  [`PlayerService::play_track`](src-tauri/src/services/player_service.rs#L87-L130)
-- **Rust → フロントエンドへの状態通知**: `tokio::sync::broadcast` で受けた再生イベントを、Tauri のイベントとしてフロントエンドに送ります。
+- **Rust → フロントエンドへの状態通知**: `tokio::sync::broadcast` で受けた再生イベントを、Tauri のイベントとしてフロントエンドに送る
   [`lib.rs` のイベントループ](src-tauri/src/lib.rs#L106-L160) / [`PlayerEventBridge`](src/features/player/components/player-event-bridge.tsx)
-- **ファイルの同一性をハッシュで判定**: blake3 を rayon で並列に計算し、同じ内容のファイルは取り込みをスキップします。
+- **ファイルの同一性をハッシュで判定**: ライブラリ取り込み時には blake3 を rayon で並列に計算し、同じ内容のファイルは取り込みをスキップする
   [`LibraryService::hash_files`](src-tauri/src/services/library_service.rs#L128-L151)
-- **大量の曲でも重くならない一覧**: TanStack Virtual で表示中の行だけを描画し、末尾に近づいたら次のページを取得します。
+- **大量の曲でも重くならない一覧**: 仮想リストと無限スクロールを組み合わせ、曲数が多くても軽快に一覧を表示する
   [`SongsList`](src/features/library/components/songs-list/index.tsx)
 
 ## 開発状況
@@ -77,14 +79,13 @@ DB スキーマは [docs/schema.md](docs/schema.md) にあります。
 
 ### 進行中: SQLx から Diesel への移行（[#28](https://github.com/saka-naname/audira/issues/28)）
 
-SQL と Rust のモデルを手で照合する手間を減らすため、型付きクエリを使える Diesel へ移行しています。動いている機能を止めずに移すため、SQLx と Diesel を同じ SQLite ファイルに同時接続し、機能ごとに切り替える方針にしました。
+SQL と Rust のモデルを手で照合する手間を減らすため、型付きクエリを使える Diesel へ移行しています。
 
-- [#47](https://github.com/saka-naname/audira/pull/47)（未マージ）: Diesel の接続基盤を追加。同期処理を `spawn_blocking` で実行する境界を作り、SQLx で作ったテーブルを Diesel から読み書きできること、WAL 下で両者が同時に接続できることをテストで確認しています。
-- 次: 曲一覧 → アルバム一覧 → スキャンの順に切り替え、最後に SQLx を撤去
+- 今後の作業: 曲一覧 → アルバム一覧 → スキャンの順に切り替え、最後に SQLx を撤去
 
 ### 設計中: ライブラリスキャンの再設計（[#29](https://github.com/saka-naname/audira/issues/29)）
 
-今のスキャンは仮実装で、毎回すべてのファイルのハッシュを計算します。再設計では次のようにする予定です。
+現在のスキャン処理は仮実装で、毎回すべてのファイルのハッシュを計算します。再設計では次のようにする予定です。
 
 ```mermaid
 flowchart TD
@@ -104,6 +105,8 @@ flowchart TD
 
 ### 今後
 
+- デザインの改修
+- repository 層内の実装を sqlx から Diesel に移行
 - アーティスト表示、ジャケット表示、再生位置の表示
 - Windows / macOS 向けのビルド
 
