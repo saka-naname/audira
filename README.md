@@ -1,7 +1,125 @@
-# Tauri + React + Typescript
+# Audira
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+手元の音楽ファイルを取り込み、ライブラリとして一覧表示・再生する同人音楽リスナー向けのデスクトップアプリです。楽曲の再生・整理に加え、共有する体験を盛り込むことを目指しています。
 
-## Recommended IDE Setup
+> **開発中（WIP）です。** 一覧表示と再生は動作します。現在はDBアクセスの移行・ライブラリスキャンの再設計・デザインの改修を進めています。詳しくは[開発状況](#開発状況)を参照してください。
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+![曲一覧](docs/images/screenshot-wip.png)
+
+## 現状できること
+
+- 指定フォルダ以下の音楽ファイルを走査し、タグ情報を SQLite に取り込む
+- 曲一覧・アルバム一覧の表示（タイトル / アーティスト順の並び替え、無限スクロール）
+- 曲の再生・停止・一時停止・再開、再生中の曲名とアーティストの表示
+
+## やりたいこと
+
+- Rich Presence への再生中アクティビティ共有
+- PC に取り込んだ楽曲ファイルの一元管理・整理（取り込みもできれば理想的）
+- SNS への NowPlaing ポストの作成・共有
+
+## 技術構成
+
+| 領域 | 使用技術 |
+| --- | --- |
+| フロントエンド | React 19, TypeScript, TanStack Router / Query / Virtual, Jotai, Tailwind CSS v4, shadcn/ui |
+| バックエンド | Rust, Tauri 2, SQLx, lofty, blake3, rayon, rodio |
+| 開発 | Biome, Vitest, cargo test, mise |
+
+> symphonia の導入は検討中
+
+## アーキテクチャ
+
+```mermaid
+flowchart LR
+  subgraph FE["フロントエンド（React + TypeScript）"]
+    UI["画面<br/>routes / features"]
+    Q["TanStack Query<br/>一覧のページング取得"]
+    A["Jotai atoms<br/>再生状態"]
+    B["PlayerEventBridge<br/>listen()"]
+  end
+
+  subgraph BE["バックエンド（Rust + Tauri）"]
+    C["commands<br/>Tauri command の境界"]
+    S["services<br/>ユースケース"]
+    R["repository<br/>SQL"]
+    P["PlayerService<br/>rodio"]
+    EL["イベントループ<br/>broadcast → emit"]
+  end
+
+  DB[("SQLite<br/>WAL")]
+  FS[["音楽ファイル"]]
+
+  UI --> Q -- "invoke()" --> C
+  UI -- "invoke(play_track)" --> C
+  C --> S --> R --> DB
+  S -- "走査・タグ読み取り・ハッシュ" --> FS
+  C --> P -- "デコード・再生" --> FS
+  P -- "PlayerEvent" --> EL -- "player://state, player://track" --> B --> A --> UI
+```
+
+- バックエンドは `commands → services → repository` の3層アーキテクチャで構成しています。command は引数の受け取りとエラー文言への変換だけを担当し、処理本体は service に置いています。
+- 再生状態は Rust 側で持ち、フロントエンドへはイベントで適宜通知します。
+
+DB スキーマは [docs/schema.md](docs/schema.md) にあります。
+
+## 工夫点
+
+- **Rust → フロントエンドへの状態通知**: `tokio::sync::broadcast` で受けた再生イベントを、Tauri のイベントとしてフロントエンドに送る
+  [`lib.rs` のイベントループ](src-tauri/src/lib.rs#L106-L160) / [`PlayerEventBridge`](src/features/player/components/player-event-bridge.tsx)
+- **ファイルの同一性をハッシュで判定**: ライブラリ取り込み時には blake3 を rayon で並列に計算し、同じ内容のファイルは取り込みをスキップする
+  [`LibraryService::hash_files`](src-tauri/src/services/library_service.rs#L128-L151)
+- **大量の曲でも重くならない一覧**: 仮想リストと無限スクロールを組み合わせ、曲数が多くても軽快に一覧を表示する
+  [`SongsList`](src/features/library/components/songs-list/index.tsx)
+
+## 開発状況
+
+開発は GitHub の Issue で、Epic → User Story の単位で管理しています（[運用ルール](docs/development/issue-workflow.md)）。
+
+### 進行中: SQLx から Diesel への移行（[#28](https://github.com/saka-naname/audira/issues/28)）
+
+SQL と Rust のモデルを手で照合する手間を減らすため、型付きクエリを使える Diesel へ移行しています。
+
+- 今後の作業: 曲一覧 → アルバム一覧 → スキャンの順に切り替え、最後に SQLx を撤去
+
+### 設計中: ライブラリスキャンの再設計（[#29](https://github.com/saka-naname/audira/issues/29)）
+
+現在のスキャン処理は仮実装で、毎回すべてのファイルのハッシュを計算します。再設計では次のようにする予定です。
+
+```mermaid
+flowchart TD
+  start(["起動時 / 手動で高速スキャン"]) --> walk["ライブラリフォルダを走査"]
+  walk --> cmp{"ファイルサイズと更新日時が<br/>前回と同じ？"}
+  cmp -- 同じ --> skip["変更なしとして扱う"]
+  cmp -- 違う / 新規 --> hash["ハッシュを計算"]
+  hash --> known{"同じパスの曲が<br/>登録済み？"}
+  known -- はい --> upd["song ID を保ったまま更新"]
+  known -- いいえ --> add["新しい曲として登録"]
+  walk --> gone["見つからなかった曲"]
+  gone --> keep["削除せず「消失」として保持<br/>通常の一覧からは隠す"]
+```
+
+- ファイルはライブラリフォルダからの相対パスで管理し、フォルダを移動しても再指定すれば登録済みの曲を引き継げるようにします。
+- 未決の論点（リネーム時の ID の引き継ぎ、部分的な読み取り失敗の扱いなど）は Research Issue（[#30](https://github.com/saka-naname/audira/issues/30)〜[#33](https://github.com/saka-naname/audira/issues/33)）に分けて検討しています。
+
+### 今後
+
+- デザインの改修
+- repository 層内の実装を sqlx から Diesel に移行
+- アーティスト表示、ジャケット表示、再生位置の表示
+- Windows / macOS 向けのビルド
+
+## 開発環境
+
+Node と Rust のバージョンは [mise.toml](mise.toml) で管理しています。
+
+```sh
+npm install
+mise run dev
+```
+
+テスト:
+
+```sh
+cd src-tauri && cargo test
+```
