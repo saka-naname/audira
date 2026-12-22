@@ -1,7 +1,7 @@
 [tools]
 node = "24.24.0"
 rust = "1.100.1"
-"cargo:diesel_cli" = { version = "2.3.12", default-features = false, features = ["sqlite"] }
+"cargo:diesel_cli" = { version = "2.4.1", default-features = false, features = ["sqlite"] }
 
 [tasks.dev]
 run = "npm run tauri dev"
