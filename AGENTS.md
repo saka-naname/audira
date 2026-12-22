@@ -26,8 +26,8 @@
 ## ツールとフォーマット
 
 - Node と Rust のバージョンは `mise.toml` を参照してください。
-  - Node: `24.15.0`
-  - Rust: `1.95.0`
+  - Node: `24.24.0`
+  - Rust: `1.100.1`
 - TypeScript は `strict` です。未使用 import / 変数 / 引数を残さないでください。
 - Biome の設定は `biome.json` にあります。
   - インデントはスペース 2。
