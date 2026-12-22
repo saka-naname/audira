@@ -1,6 +1,6 @@
 # Audira
 
-手元の音楽ファイルを取り込み、ライブラリとして一覧・再生する同人音楽リスナー向けのデスクトップアプリです。楽曲の再生・整理に加え、共有する体験を盛り込むことを目指しています。
+手元の音楽ファイルを取り込み、ライブラリとして一覧表示・再生する同人音楽リスナー向けのデスクトップアプリです。楽曲の再生・整理に加え、共有する体験を盛り込むことを目指しています。
 
 > **開発中（WIP）です。** 一覧表示と再生は動作します。現在はDBアクセスの移行・ライブラリスキャンの再設計・デザインの改修を進めています。詳しくは[開発状況](#開発状況)を参照してください。
 
@@ -25,6 +25,8 @@
 | フロントエンド | React 19, TypeScript, TanStack Router / Query / Virtual, Jotai, Tailwind CSS v4, shadcn/ui |
 | バックエンド | Rust, Tauri 2, SQLx, lofty, blake3, rayon, rodio |
 | 開発 | Biome, Vitest, cargo test, mise |
+
+> symphonia の導入は検討中
 
 ## アーキテクチャ
 
@@ -56,7 +58,7 @@ flowchart LR
   P -- "PlayerEvent" --> EL -- "player://state, player://track" --> B --> A --> UI
 ```
 
-- バックエンドは `commands → services → repository` の3層に分けています。command は引数の受け取りとエラー文言への変換だけを担当し、処理本体は service に置いています。
+- バックエンドは `commands → services → repository` の3層アーキテクチャで構成しています。command は引数の受け取りとエラー文言への変換だけを担当し、処理本体は service に置いています。
 - 再生状態は Rust 側で持ち、フロントエンドへはイベントで適宜通知します。
 
 DB スキーマは [docs/schema.md](docs/schema.md) にあります。
@@ -113,7 +115,7 @@ Node と Rust のバージョンは [mise.toml](mise.toml) で管理していま
 
 ```sh
 npm install
-npm run tauri dev
+mise run dev
 ```
 
 テスト:
