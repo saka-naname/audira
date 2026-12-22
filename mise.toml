@@ -1,6 +1,6 @@
 [tools]
 node = "24.24.0"
-rust = "1.95.0"
+rust = "1.100.1"
 "cargo:diesel_cli" = { version = "2.3.12", default-features = false, features = ["sqlite"] }
 
 [tasks.dev]
