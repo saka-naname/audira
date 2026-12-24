@@ -2,7 +2,7 @@
 
 手元の音楽ファイルを取り込み、ライブラリとして一覧表示・再生する同人音楽リスナー向けのデスクトップアプリです。楽曲の再生・整理に加え、共有する体験を盛り込むことを目指しています。
 
-> **開発中（WIP）です。** 一覧表示と再生は動作します。現在はDBアクセスの移行・ライブラリスキャンの再設計・デザインの改修を進めています。詳しくは[開発状況](#開発状況)を参照してください。
+> **開発中（WIP）です。** 一覧表示と再生は動作します。現在はDBアクセスの移行・ライブラリスキャンの再設計・デザインの再検討を進めています。詳しくは[開発状況](#開発状況)を参照してください。
 
 ![曲一覧](docs/images/screenshot-wip.png)
 
@@ -66,11 +66,7 @@ DB スキーマは [docs/schema.md](docs/schema.md) にあります。
 ## 工夫点
 
 - **Rust → フロントエンドへの状態通知**: `tokio::sync::broadcast` で受けた再生イベントを、Tauri のイベントとしてフロントエンドに送る
-  [`lib.rs` のイベントループ](src-tauri/src/lib.rs#L106-L160) / [`PlayerEventBridge`](src/features/player/components/player-event-bridge.tsx)
-- **ファイルの同一性をハッシュで判定**: ライブラリ取り込み時には blake3 を rayon で並列に計算し、同じ内容のファイルは取り込みをスキップする
-  [`LibraryService::hash_files`](src-tauri/src/services/library_service.rs#L128-L151)
 - **大量の曲でも重くならない一覧**: 仮想リストと無限スクロールを組み合わせ、曲数が多くても軽快に一覧を表示する
-  [`SongsList`](src/features/library/components/songs-list/index.tsx)
 
 ## 開発状況
 
@@ -104,14 +100,14 @@ flowchart TD
 
 ### 今後
 
-- デザインの改修
 - repository 層内の実装を sqlx から Diesel に移行
 - アーティスト表示、ジャケット表示、再生位置の表示
+- デザインの再検討
 - Windows / macOS 向けのビルド
 
 ## 開発環境
 
-Node と Rust のバージョンは [mise.toml](mise.toml) で管理しています。
+Node と Rust のバージョンは [mise.toml](mise.toml) で管理しています。開発サーバーの起動やテストの実行は基本的に mise のタスクランナーで行います。
 
 ```sh
 npm install
@@ -121,5 +117,7 @@ mise run dev
 テスト:
 
 ```sh
-cd src-tauri && cargo test
+mise run test
+# mise run test:frontend
+# mise run test:backend
 ```
